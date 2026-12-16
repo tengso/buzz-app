@@ -3,9 +3,18 @@ import { isLoopbackHost } from "../../shared/loopback";
 const RELAY_URL_ERROR =
   "Enter a wss:// or https:// relay URL without credentials, a path, query, or fragment (ws:// or http:// only for 127.0.0.1 or localhost).";
 
+/** The build's proxied relay (BUZZ_PROXIED_RELAY_URL). The browser never connects
+ * to it directly: traffic goes through the page's own origin, so its scheme only
+ * labels NIP-42/NIP-98 signatures and may be plain for any host. */
+const PROXIED_RELAY: string = import.meta.env?.VITE_BUZZ_PROXIED_RELAY ?? "";
+
 /** A community is a secure origin, never a credential-bearing URL or an API path.
- * Plain ws/http is accepted only for loopback hosts (e.g. an SSH-tunnelled relay). */
-export function relayOrigin(input: string): string {
+ * Plain ws/http is accepted only for loopback hosts (e.g. an SSH-tunnelled relay)
+ * and for the build's proxied relay (`proxied`, or equal to `PROXIED_RELAY`). */
+export function relayOrigin(
+  input: string,
+  { proxied = false }: { proxied?: boolean } = {},
+): string {
   const value = input.trim();
   if (
     value.length > 2048 ||
@@ -21,10 +30,16 @@ export function relayOrigin(input: string): string {
     );
   }
   const plain = /^(?:ws|http):/i.test(value);
-  if (plain && !isLoopbackHost(url.hostname)) throw new Error(RELAY_URL_ERROR);
   url.protocol = plain ? "http:" : "https:";
   // DNS treats the final dot as the same host; keep storage and routing identical too.
   if (url.hostname.endsWith(".")) url.hostname = url.hostname.slice(0, -1);
+  if (
+    plain &&
+    !isLoopbackHost(url.hostname) &&
+    !proxied &&
+    url.origin !== PROXIED_RELAY
+  )
+    throw new Error(RELAY_URL_ERROR);
   return url.origin;
 }
 

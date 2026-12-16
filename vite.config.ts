@@ -21,7 +21,10 @@ export default defineConfig(async ({ command, mode }) => {
   // Browser build behind a path-prefixed proxy (e.g. a login gateway): assets
   // load relative to the page and the app opens this relay's community.
   const proxiedRelay = env.BUZZ_PROXIED_RELAY_URL?.trim();
-  const proxiedOrigin = proxiedRelay ? relayOrigin(proxiedRelay) : "";
+  // Plain ws:// is fine for any host here: the browser only signs for it.
+  const proxiedOrigin = proxiedRelay
+    ? relayOrigin(proxiedRelay, { proxied: true })
+    : "";
   if (proxiedOrigin && env.BUZZ_HOST !== "browser")
     throw new Error("BUZZ_PROXIED_RELAY_URL requires BUZZ_HOST=browser.");
   // Mission Control page: team-builder's dashboard proxied at <app>/dashboard/.

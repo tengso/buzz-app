@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   communityDestination,
   relayOrigin,
@@ -102,3 +102,23 @@ it.each([
     );
   },
 );
+
+it("accepts a plain proxied relay for any host only when it is the build's proxied relay", async () => {
+  expect(relayOrigin("ws://100.114.208.77:3100", { proxied: true })).toBe(
+    "http://100.114.208.77:3100",
+  );
+  vi.stubEnv("VITE_BUZZ_PROXIED_RELAY", "http://100.114.208.77:3100");
+  vi.resetModules();
+  try {
+    const fresh = await import("./destination");
+    expect(fresh.relayOrigin("http://100.114.208.77:3100/")).toBe(
+      "http://100.114.208.77:3100",
+    );
+    expect(() => fresh.relayOrigin("ws://100.114.208.78:3100")).toThrow(
+      /relay URL/,
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+});
