@@ -60,5 +60,41 @@ describe("readTeamAgents", () => {
       { pubkey: worker.pubkey, name: "Builder" },
     ]);
     expect(team.definitions).toEqual([]);
+    // Registration alone did not grant DM eligibility. Both agent identities
+    // must also be on the current community roster.
+    const roster = (keys: string[]) =>
+      finalizeEvent(
+        {
+          kind: 13534,
+          created_at: 1_700_000_001,
+          content: "",
+          tags: [
+            ["member", owner.pubkey, "owner"],
+            ...keys.map((k) => ["member", k, "member"]),
+          ],
+        },
+        relay.secret,
+      ) as unknown as RelayEvent;
+    const eligible = async (keys: string[]) => {
+      events[0] = roster(keys);
+      const result = await readTeamAgents(
+        reader,
+        viewer.pubkey,
+        relay.pubkey,
+        new AbortController().signal,
+      );
+      return result.identities.filter((x) => x.teamMember).map((x) => x.pubkey);
+    };
+    expect(await eligible([viewer.pubkey, coa.pubkey, worker.pubkey])).toEqual([
+      coa.pubkey,
+      worker.pubkey,
+    ]);
+    expect(await eligible([viewer.pubkey, coa.pubkey])).toEqual([coa.pubkey]);
+    expect(await eligible([viewer.pubkey, worker.pubkey])).toEqual([]);
+    expect(await eligible([coa.pubkey, worker.pubkey])).toEqual([]);
+    events[1] = register(viewer.secret, coa.pubkey, "Not an owner");
+    expect(await eligible([viewer.pubkey, coa.pubkey, worker.pubkey])).toEqual(
+      [],
+    );
   });
 });

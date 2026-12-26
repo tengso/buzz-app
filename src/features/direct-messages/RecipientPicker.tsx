@@ -24,6 +24,7 @@ const personKey = (pubkey: string) => `person:${pubkey}`;
 
 export function RecipientPicker({
   session,
+  team = [],
   scope,
   selected,
   disabled,
@@ -32,6 +33,7 @@ export function RecipientPicker({
   onChange,
 }: {
   session: RelaySession;
+  team?: readonly { pubkey: string; name: string }[];
   /** View-state partition whose DM visits and earlier choices rank people. */
   scope: string;
   selected: Recipient[];
@@ -53,11 +55,11 @@ export function RecipientPicker({
   const id = useId();
   const directory = usePeople(session, query);
   const agents = useAgentChoices(session, false);
-  const controlled = new Set(
-    agents.identities
-      .filter((agent) => agent.managed)
-      .map((agent) => agent.pubkey),
-  );
+  const eligibleAgents = [
+    ...agents.identities.filter((a) => a.managed),
+    ...team,
+  ];
+  const controlled = new Set(eligibleAgents.map((a) => a.pubkey));
   const removal = useChipRemoval();
   const atLimit = selected.length >= 8;
   const existing = new Set<string>();
@@ -105,8 +107,8 @@ export function RecipientPicker({
   );
   // A managed agent's own name, kept for ranking and for Space.
   const agentName = new Map(
-    agents.identities.flatMap((agent) =>
-      agent.managed && agent.name ? [[agent.pubkey, agent.name] as const] : [],
+    eligibleAgents.flatMap((agent) =>
+      agent.name ? [[agent.pubkey, agent.name] as const] : [],
     ),
   );
   const namesOf = (person: Recipient) => {
@@ -114,9 +116,8 @@ export function RecipientPicker({
     return own && own !== person.name ? [person.name, own] : [person.name];
   };
   const byAgentName = query.trim()
-    ? agents.identities.flatMap((agent): Recipient[] => {
+    ? eligibleAgents.flatMap((agent): Recipient[] => {
         if (
-          !agent.managed ||
           !agent.name ||
           inDirectory.has(agent.pubkey) ||
           matchPerson(agent.name, query) === undefined

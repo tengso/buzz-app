@@ -11,6 +11,8 @@ export type AgentLibrary = Readonly<{
     name: string;
     avatar?: string;
     definitionId?: string;
+    /** DM discovery only. Never confers process control or sharing rights. */
+    teamMember?: true;
   }>[];
 }>;
 export type AgentLibraryReader = (signal: AbortSignal) => Promise<AgentLibrary>;
