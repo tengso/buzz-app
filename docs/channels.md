@@ -254,11 +254,16 @@ confirms. This is contract coverage, not a concurrency fix.
 The **+** action in the DMs sidebar header opens **New message**, a routed empty
 conversation in Messages. The header remains available before the first DM exists. Its inline **To:**
 field owns a paginated people picker and up to eight recipient chips, excluding
-this viewer. Agent profiles are offered only when their exact public key appears
-in the ready native control snapshot for this community. Public profile hints and
-the compatibility library do not establish control; this filter also applies to
+this viewer. Desktop agent profiles require the exact key in this community's
+ready native control snapshot. In the browser, New message also offers roster
+members registered through the community owner and an active team lead (signed
+kind 30177 records). This grants neither process control nor sharing rights.
+One-to-one browser DMs notify the verified agent via a p tag without requiring
+typed mention text. Delivery does not grant permission to trigger an agent:
+the adapter independently checks direct ownership and sibling relationships.
+Public profile hints and the compatibility library do not establish control; this filter also applies to
 searches and cached results. Selected agent chips are revalidated against the
-current ready control snapshot before a fresh open and again before enqueueing.
+current eligible keys before a fresh open and again before enqueueing.
 Already queued messages retain exact-event recovery. Namesake identities show
 unambiguous shared public-key labels in their options and selected chips. Human profiles remain available while controls load
 or fail. The shared popover hugs shorter result lists up to ten rows (or available

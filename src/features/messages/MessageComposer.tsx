@@ -1,4 +1,9 @@
 import { pendingSessionDraft } from "../sessions/pending-start";
+import { browserHostEnabled } from "../identity/browser";
+import {
+  directAgentTarget,
+  teamRecipients,
+} from "../direct-messages/team-recipients";
 import { parseSnapshotClipboard } from "../agents/snapshot-clipboard";
 import { useConversationPresentation } from "../conversation/ConversationPresentation";
 import { useEffectEvent } from "react";
@@ -1103,6 +1108,25 @@ function Composer({
             recipients = recipients.filter((key) => !references.includes(key));
           }
         }
+      }
+      if (
+        browserHostEnabled() &&
+        !sessionConversation &&
+        !personalConversation &&
+        list.channels.some(
+          (c) =>
+            c.id === channelId &&
+            c.channelType === "dm" &&
+            c.members?.length === 2,
+        )
+      ) {
+        await session.teamAgents.refresh();
+        const target = directAgentTarget(
+          session.channels.list().channels.find((c) => c.id === channelId),
+          session.viewer,
+          teamRecipients(session),
+        );
+        if (target && !recipients.includes(target)) recipients.push(target);
       }
       attempt.signal.throwIfAborted();
       if (

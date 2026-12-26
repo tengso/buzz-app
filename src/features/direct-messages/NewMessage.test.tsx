@@ -23,6 +23,7 @@ import {
 import { publicKeyLabels } from "../../shared/identity/public-key";
 import type { RelaySession } from "../relay/session";
 import { NewMessage } from "./NewMessage";
+import { directAgentTarget } from "./team-recipients";
 import { createAgentChoices } from "../agents/choices";
 import type {
   AgentControl,
@@ -208,6 +209,92 @@ function setup() {
 const recipient = () =>
   screen.getByRole("combobox", { name: "Message recipients" });
 const send = () => screen.getByRole("button", { name: "Send message" });
+
+it("only notifies the verified peer in a current one-to-one DM", () => {
+  const viewer = "f".repeat(64),
+    pubkey = "a".repeat(64);
+  const dm = {
+    id: channel,
+    name: "Peggie",
+    channelType: "dm" as const,
+    members: [viewer, pubkey],
+  };
+  expect(directAgentTarget(dm, viewer, [{ pubkey }])).toBe(pubkey);
+  expect(directAgentTarget(dm, viewer, [])).toBeUndefined();
+  expect(
+    directAgentTarget({ ...dm, channelType: "stream" }, viewer, [{ pubkey }]),
+  ).toBeUndefined();
+  expect(
+    directAgentTarget({ ...dm, cached: true }, viewer, [{ pubkey }]),
+  ).toBeUndefined();
+  expect(
+    directAgentTarget(
+      { ...dm, members: [viewer, pubkey, "b".repeat(64)] },
+      viewer,
+      [{ pubkey }],
+    ),
+  ).toBeUndefined();
+});
+
+it.each([true, false])(
+  "browser team DM rechecks verified membership (retained=%s)",
+  async (retained) => {
+    vi.stubEnv("VITE_BUZZ_HOST", "browser");
+    try {
+      const t = setup();
+      const peggie = {
+        pubkey: "b".repeat(64),
+        name: "Peggie",
+        isAgent: true as const,
+      };
+      const other = {
+        pubkey: "c".repeat(64),
+        name: "Unverified",
+        isAgent: true as const,
+      };
+      const snapshot = {
+        status: "ready",
+        identities: [{ ...peggie, teamMember: true }, other],
+      };
+      Object.assign(t.session, {
+        teamAgents: {
+          snapshot: () => snapshot,
+          subscribe: () => () => {},
+          retain: () => () => {},
+          refresh: async () => {},
+        },
+        archives: { state: () => "active", refresh: async () => {} },
+      });
+      t.directMessages.people.mockResolvedValue({
+        people: [peggie, other],
+        hasMore: false,
+      });
+      t.mount();
+      const option = await screen.findByRole("option", {
+        name: "Peggie, Agent",
+      });
+      expect(
+        screen.queryByRole("option", { name: "Unverified, Agent" }),
+      ).toBeNull();
+      await t.user.click(option);
+      await t.user.type(screen.getByRole("textbox"), "Hi");
+      t.directMessages.open.mockImplementationOnce(async () => {
+        if (!retained) snapshot.identities = [];
+        return channel;
+      });
+      await t.user.click(send());
+      if (retained) {
+        await waitFor(() => expect(t.messages.send).toHaveBeenCalled());
+        expect(t.messages.send.mock.calls[0]?.[2]).toEqual([peggie.pubkey]);
+      } else {
+        await screen.findByRole("alert");
+        expect(t.messages.send).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 it("offers only controlled agents in this community, including cached searches after control changes", async () => {
   const t = setup();

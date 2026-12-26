@@ -14,6 +14,8 @@ import { mentionDraft, type MentionDraft } from "../messages/mention-draft";
 import { clearView, readView, writeView } from "../../shared/view-state";
 import { Button } from "../../shared/design-system/ui/Button";
 import { RecipientPicker } from "./RecipientPicker";
+import { browserHostEnabled } from "../identity/browser";
+import { teamRecipients } from "./team-recipients";
 import type { Recipient } from "./usePeople";
 import styles from "./NewMessage.module.css";
 
@@ -209,6 +211,16 @@ export function NewMessage({
       attempt.current?.abort();
     };
   }, [outbox, session.viewer, session.directMessages, scope]);
+  const team = browserHostEnabled() ? session.teamAgents : undefined;
+  useSyncExternalStore(
+    team?.subscribe ?? noSubscribe,
+    team?.snapshot ?? noTeam,
+  );
+  useEffect(() => {
+    if (!team) return;
+    void session.archives.refresh();
+    return team.retain();
+  }, [team, session]);
   function validateAgents() {
     const controlled = new Set(
       session.agentChoices
@@ -216,6 +228,7 @@ export function NewMessage({
         .identities.filter((agent) => agent.managed)
         .map((agent) => agent.pubkey),
     );
+    for (const agent of teamRecipients(session)) controlled.add(agent.pubkey);
     if (
       recipients.some(
         (person) =>
@@ -248,6 +261,10 @@ export function NewMessage({
     setBusy("opening");
     setError("");
     try {
+      if (team && recipients.some((r) => r.isAgent)) {
+        await team.refresh();
+        controller.signal.throwIfAborted();
+      }
       validateAgents();
       const pubkeys = recipients.map((person) => person.pubkey);
       onPreparing?.(pubkeys);
@@ -302,6 +319,10 @@ export function NewMessage({
         writeView(scope, "direct-message:pending", null);
       }
       if (!current) {
+        if (team && recipients.some((r) => r.isAgent)) {
+          await team.refresh();
+          controller.signal.throwIfAborted();
+        }
         validateAgents();
         onPreparing?.(recipients.map((person) => person.pubkey));
         const id =
@@ -314,10 +335,17 @@ export function NewMessage({
         controller.signal.throwIfAborted();
         prepared.current = { key, id };
         validateAgents();
+        const notify = new Set(draft.recipients.map((person) => person.pubkey));
+        const sole = recipients.length === 1 ? recipients[0] : undefined;
+        if (
+          sole &&
+          teamRecipients(session).some((a) => a.pubkey === sole.pubkey)
+        )
+          notify.add(sole.pubkey);
         const messageId = session.messages.send(
           id,
           draft.text,
-          draft.recipients.map((person) => person.pubkey),
+          [...notify],
           [],
           {
             key: recoveryKey,
@@ -363,6 +391,7 @@ export function NewMessage({
     <section className={styles.page} aria-label="New message">
       <RecipientPicker
         session={session}
+        team={teamRecipients(session)}
         scope={scope}
         selected={recipients}
         disabled={locked}
@@ -439,6 +468,7 @@ export function NewMessage({
     </section>
   );
 }
+const noTeam = () => undefined;
 const empty: readonly never[] = [];
 const emptySnapshot = () => empty;
 const noSubscribe = () => () => {};

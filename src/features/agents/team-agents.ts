@@ -21,14 +21,28 @@ export async function readTeamAgents(
         signal,
       )
     : null;
-  const owners = new Set([
-    ...(roster ?? [])
-      .filter((member) => member.role === "owner")
-      .map((member) => member.pubkey),
-    viewer,
-  ]);
+  const membersByKey = new Map(roster?.map((row) => [row.pubkey, row.role]));
+  const owners = new Set(
+    (roster ?? [])
+      .filter((row) => row.role === "owner")
+      .map((row) => row.pubkey),
+  );
   const registered = await Promise.all(
-    [...owners].map((owner) => readRelayLibrary(reader, owner, signal)),
+    [...new Set([...owners, viewer])].map(async (owner) => ({
+      owner,
+      ...(await readRelayLibrary(reader, owner, signal)),
+    })),
+  );
+  // Only a community owner's registered leads can establish team DM eligibility.
+  // The viewer's own inventory remains display-only for non-owners.
+  const verified = new Set(
+    registered.flatMap(({ owner, identities }) =>
+      owners.has(owner) && membersByKey.has(viewer)
+        ? identities
+            .map((row) => row.pubkey)
+            .filter((key) => membersByKey.has(key))
+        : [],
+    ),
   );
   const leads = [
     ...new Map(
@@ -46,14 +60,25 @@ export async function readTeamAgents(
   const identities = new Map<string, AgentLibrary["identities"][number]>();
   for (const { lead, members } of teams) {
     if (!members.length) continue;
-    identities.set(lead.pubkey, { pubkey: lead.pubkey, name: lead.name });
+    identities.set(lead.pubkey, {
+      pubkey: lead.pubkey,
+      name: lead.name,
+      ...(verified.has(lead.pubkey) ? { teamMember: true as const } : {}),
+    });
   }
-  for (const { members } of teams)
+  for (const { lead, members } of teams)
     for (const member of members)
-      if (!owners.has(member.pubkey) && !identities.has(member.pubkey))
+      if (
+        member.pubkey !== viewer &&
+        !owners.has(member.pubkey) &&
+        !identities.has(member.pubkey)
+      )
         identities.set(member.pubkey, {
           pubkey: member.pubkey,
           name: member.name,
+          ...(verified.has(lead.pubkey) && membersByKey.has(member.pubkey)
+            ? { teamMember: true as const }
+            : {}),
         });
   return { definitions: [], identities: [...identities.values()] };
 }
